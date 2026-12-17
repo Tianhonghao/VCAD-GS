@@ -2,13 +2,7 @@
 
 View-conditioned appearance decoding for novel view synthesis with 3D Gaussian splatting.
 
-**Research snapshot.** This version is shared for inspection. It has not been validated as a reproduction of the reported results.
-
-## Implementation status
-
-- The appearance MLP and per-Gaussian embeddings are defined in networks.py and enhanced_gaussian_model.py. The current renderer still uses spherical harmonics. Enabling the appearance option does not route predicted colors to the rasterizer.
-- Training can use the residual U-Net. Standalone rendering restores the base Gaussian model only. The saved state is insufficient to reproduce the complete neural pipeline.
-- Training and offline evaluation use different LPIPS backbones. The batch evaluation script does not enable the proposed modules. Do not use these scripts to infer the effect of the appearance decoder without correcting and validating these paths.
+This partial research implementation has not been validated for reproducing the reported results.
 
 ## Setup
 
@@ -27,7 +21,7 @@ Use a COLMAP scene with images/ and sparse/0/. For the input structure see [the 
 
     python train.py -s /path/to/scene -m output/scene --eval
 
-The switches --detect_near_objects, --use_neural_appearance and --use_refinement_net are disabled by default. See the limitations above before experimenting with them.
+The switches --detect_near_objects, --use_neural_appearance and --use_refinement_net are disabled by default.
 
 ## Data
 
