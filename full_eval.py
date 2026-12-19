@@ -9,67 +9,86 @@
 # For inquiries contact  george.drettakis@inria.fr
 #
 
-import os
-from argparse import ArgumentParser
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from metrics import average
 
-mipnerf360_outdoor_scenes = ["bicycle", "flowers", "garden", "stump", "treehill"]
-mipnerf360_indoor_scenes = ["room", "counter", "kitchen", "bonsai"]
-tanks_and_temples_scenes = ["truck", "train"]
-deep_blending_scenes = ["drjohnson", "playroom"]
+SCENES = {
+    "mipnerf360": {**dict.fromkeys("bicycle flowers garden stump treehill".split(), "images_4"),
+                   **dict.fromkeys("room counter kitchen bonsai".split(), "images_2")},
+    "deepblending": dict.fromkeys(["drjohnson", "playroom"], "images"),
+    "tanksandtemples": dict.fromkeys(["truck", "train"], "images"),
+}
+NEAR = ["--detect_near_objects"]
+REFINE = ["--use_refinement_net"]
+APP = ["--use_neural_appearance"]
+PRESETS = {
+    "baseline": [], "reference": NEAR + REFINE + APP,
+    "no_appearance": NEAR + REFINE, "no_refinement": NEAR + APP,
+    "no_penalty": NEAR + APP + REFINE + ["--near_depth_smooth_weight", "0"],
+    "no_boost": NEAR + APP + REFINE + ["--near_grad_boost", "1"],
+    "decoder": NEAR + REFINE + APP + ["--decode_rgb"],
+}
 
-parser = ArgumentParser(description="Full evaluation script parameters")
-parser.add_argument("--skip_training", action="store_true")
-parser.add_argument("--skip_rendering", action="store_true")
-parser.add_argument("--skip_metrics", action="store_true")
-parser.add_argument("--output_path", default="./eval")
-args, _ = parser.parse_known_args()
 
-all_scenes = []
-all_scenes.extend(mipnerf360_outdoor_scenes)
-all_scenes.extend(mipnerf360_indoor_scenes)
-all_scenes.extend(tanks_and_temples_scenes)
-all_scenes.extend(deep_blending_scenes)
+def commands(source, images, dest, preset, step):
+    output = dest / "test" / f"ours_{step}"
+    return [
+        [sys.executable, "train.py", "-s", str(source), "-i", images, "-m", str(dest),
+         "--eval", "--iterations", str(step), "--test_iterations", str(step),
+         "--save_iterations", str(step)] + PRESETS[preset],
+        [sys.executable, "render.py", "-m", str(dest), "--iteration", str(step), "--skip_train"],
+        [sys.executable, "metrics.py", "-m", str(output)],
+    ]
 
-if not args.skip_training or not args.skip_rendering:
-    parser.add_argument('--mipnerf360', "-m360", required=True, type=str)
-    parser.add_argument("--tanksandtemples", "-tat", required=True, type=str)
-    parser.add_argument("--deepblending", "-db", required=True, type=str)
-    args = parser.parse_args()
 
-if not args.skip_training:
-    common_args = " --quiet --eval --test_iterations -1 "
-    for scene in mipnerf360_outdoor_scenes:
-        source = args.mipnerf360 + "/" + scene
-        os.system("python train.py -s " + source + " -i images_4 -m " + args.output_path + "/" + scene + common_args)
-    for scene in mipnerf360_indoor_scenes:
-        source = args.mipnerf360 + "/" + scene
-        os.system("python train.py -s " + source + " -i images_2 -m " + args.output_path + "/" + scene + common_args)
-    for scene in tanks_and_temples_scenes:
-        source = args.tanksandtemples + "/" + scene
-        os.system("python train.py -s " + source + " -m " + args.output_path + "/" + scene + common_args)
-    for scene in deep_blending_scenes:
-        source = args.deepblending + "/" + scene
-        os.system("python train.py -s " + source + " -m " + args.output_path + "/" + scene + common_args)
+def main():
+    p = argparse.ArgumentParser()
+    for key, alias in zip(SCENES, ["-m360", "-db", "-tat"]):
+        p.add_argument("--" + key, alias, type=Path)
+    p.add_argument("--preset", choices=PRESETS, default="reference")
+    p.add_argument("--output_path", type=Path, default=Path("eval"))
+    p.add_argument("--iterations", type=int, default=40000)
+    p.add_argument("--scenes", nargs="+")
+    p.add_argument("--dry-run", action="store_true")
+    for stage in ("training", "rendering", "metrics"):
+        p.add_argument("--skip_" + stage, action="store_true")
+    a = p.parse_args()
+    jobs = [(k, n, im) for k, group in SCENES.items() if getattr(a, k)
+            for n, im in group.items() if not a.scenes or n in a.scenes]
+    if not jobs or a.iterations < 1 or set(a.scenes or []) - {n for _, n, _ in jobs}:
+        p.error("Specify dataset roots, matching scene names and a positive iteration count")
+    base = a.output_path.resolve() / a.preset
+    results = {}
+    for key, name, images in jobs:
+        src = getattr(a, key).resolve() / name
+        dest = base / key / name
+        if not a.dry_run:
+            if not a.skip_training and dest.exists():
+                raise FileExistsError(f"Choose a fresh --output_path for {dest}")
+            if not (a.skip_training and a.skip_rendering):
+                for folder in (src / images, src / "sparse" / "0"):
+                    if not folder.is_dir():
+                        raise FileNotFoundError(folder)
+        cmds = commands(src, images, dest, a.preset, a.iterations)
+        for skip, cmd in zip([a.skip_training, a.skip_rendering, a.skip_metrics], cmds):
+            if not skip:
+                print(json.dumps(cmd), flush=True)
+                if not a.dry_run:
+                    subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parent)
+        if not a.skip_metrics and not a.dry_run:
+            folder = Path(cmds[-1][-1])
+            results.setdefault(key, {})[name] = json.loads((folder / "results.json").read_text())
+    if results:
+        summary = {k: {"scenes": group, "mean": average(list(group.values()))}
+                   for k, group in results.items()}
+        path = base / f"summary_{a.iterations}.json"
+        path.write_text(json.dumps(summary, indent=2, allow_nan=False))
+        print(path)
 
-if not args.skip_rendering:
-    all_sources = []
-    for scene in mipnerf360_outdoor_scenes:
-        all_sources.append(args.mipnerf360 + "/" + scene)
-    for scene in mipnerf360_indoor_scenes:
-        all_sources.append(args.mipnerf360 + "/" + scene)
-    for scene in tanks_and_temples_scenes:
-        all_sources.append(args.tanksandtemples + "/" + scene)
-    for scene in deep_blending_scenes:
-        all_sources.append(args.deepblending + "/" + scene)
 
-    common_args = " --quiet --eval --skip_train"
-    for scene, source in zip(all_scenes, all_sources):
-        os.system("python render.py --iteration 7000 -s " + source + " -m " + args.output_path + "/" + scene + common_args)
-        os.system("python render.py --iteration 30000 -s " + source + " -m " + args.output_path + "/" + scene + common_args)
-
-if not args.skip_metrics:
-    scenes_string = ""
-    for scene in all_scenes:
-        scenes_string += "\"" + args.output_path + "/" + scene + "\" "
-
-    os.system("python metrics.py -m " + scenes_string)
+if __name__ == "__main__":
+    main()

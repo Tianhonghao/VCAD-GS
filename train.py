@@ -1,4 +1,5 @@
 import os
+from inference import save_state, write_run, predict, perceptual, validation_mode
 import torch
 from random import randint
 from utils.loss_utils import l1_loss, ssim
@@ -24,6 +25,10 @@ except ImportError:
 
 
 def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from):
+    if (checkpoint or checkpoint_iterations) and (opt.use_neural_appearance or opt.use_refinement_net):
+        raise ValueError("Neural variants support inference snapshots only. Omit resume/checkpoint flags.")
+    if opt.decode_rgb and not opt.use_neural_appearance:
+        raise ValueError("--decode_rgb requires --use_neural_appearance")
     first_iter = 0
     tb_writer = prepare_output_and_logger(dataset)
 
@@ -37,7 +42,9 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
     if opt.use_refinement_net:
         refinement_net = RefinementUNet().cuda()
 
+    gaussians.decode_rgb = opt.decode_rgb
     scene = Scene(dataset, gaussians)
+    write_run(scene, dataset, opt, pipe)
 
     gaussians.training_setup(opt)
     l = [
@@ -60,11 +67,12 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
     optimizer = torch.optim.Adam(l, lr=0.0, eps=1e-15)
     gaussians.optimizer = optimizer
 
-    lpips_evaluator = lpips.LPIPS(net='alex').cuda()
+    lpips_evaluator = lpips.LPIPS(net='alex').cuda().eval()
 
     if checkpoint:
         (model_params, first_iter) = torch.load(checkpoint)
         gaussians.restore(model_params, opt)
+        optimizer = gaussians.optimizer
 
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
     background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
@@ -90,7 +98,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
                     with torch.no_grad():
                         raw_image = render(custom_cam, gaussians, pipe, background, scaling_modifer)["render"]
                         if opt.use_refinement_net and refinement_net is not None:
-                            net_image = refinement_net(raw_image.unsqueeze(0)).squeeze(0)
+                            net_image = predict(refinement_net, raw_image)
                         else:
                             net_image = raw_image
                     net_image_bytes = memoryview((torch.clamp(net_image, min=0, max=1.0) * 255).byte().permute(1, 2,
@@ -135,7 +143,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
         base_loss = (1.0 - opt.lambda_dssim) * Ll1 + opt.lambda_dssim * (1.0 - ssim_value)
 
         with torch.no_grad():
-            lpips_value = lpips_evaluator(final_image, gt_image).mean()
+            lpips_value = perceptual(lpips_evaluator, final_image, gt_image)
 
         extra_loss = torch.zeros((), device=final_image.device)
         neural_loss = torch.zeros((), device=final_image.device)
@@ -213,12 +221,14 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
                 tb_writer.add_scalar('train_metrics/ssim', ssim_value.item(), iteration)
                 tb_writer.add_scalar('train_metrics/lpips', lpips_value.item(), iteration)
 
-            training_report(tb_writer, iteration, Ll1, total_loss, l1_loss, iter_start.elapsed_time(iter_end),
-                            testing_iterations, scene, render, (pipe, background), lpips_evaluator, refinement_net, opt)
+            with validation_mode(refinement_net):
+                training_report(tb_writer, iteration, Ll1, total_loss, l1_loss, iter_start.elapsed_time(iter_end),
+                                testing_iterations, scene, render, (pipe, background), lpips_evaluator, refinement_net, opt)
 
             if (iteration in saving_iterations):
                 print("\n[ITER {}] Saving Gaussians".format(iteration))
                 scene.save(iteration)
+                save_state(scene, iteration, refinement_net)
 
             if iteration < opt.densify_until_iter:
                 current_points = gaussians.get_xyz.shape[0]
@@ -275,7 +285,7 @@ def training_report(tb_writer, iteration, Ll1, loss, l1_loss, elapsed, testing_i
 
     if iteration in testing_iterations:
         if lpips_evaluator is None:
-            lpips_evaluator = lpips.LPIPS(net='alex').cuda()
+            lpips_evaluator = lpips.LPIPS(net='alex').cuda().eval()
 
         torch.cuda.empty_cache()
         validation_configs = ({'name': 'test', 'cameras': scene.getTestCameras()},
@@ -309,11 +319,11 @@ def training_report(tb_writer, iteration, Ll1, loss, l1_loss, elapsed, testing_i
                                                  gt_image[None], global_step=iteration)
 
                     l1_test += l1_loss(image, gt_image).mean().double()
-                    psnr_test += psnr(image, gt_image).mean().double()
+                    psnr_test += psnr(image[None], gt_image[None]).mean().double()
                     ssim_test += ssim(image, gt_image).mean().double()
 
                     with torch.no_grad():
-                        lpips_test += lpips_evaluator(image, gt_image).mean().double()
+                        lpips_test += perceptual(lpips_evaluator, image, gt_image).double()
 
                 psnr_test /= len(config['cameras'])
                 l1_test /= len(config['cameras'])

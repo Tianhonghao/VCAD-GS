@@ -9,87 +9,60 @@
 # For inquiries contact  george.drettakis@inria.fr
 #
 
-import os
+import argparse
+import json
 from pathlib import Path
-from PIL import Image
-import torch
-import torchvision.transforms as tf
-from utils.loss_utils import ssim
-from lpips import LPIPS
-from tqdm import tqdm
-from argparse import ArgumentParser
 
-def readImages(renders_dir, gt_dir):
-    renders = []
-    gts = []
-    image_names = []
-    for fname in os.listdir(renders_dir):
-        render = Image.open(renders_dir / fname)
-        gt = Image.open(gt_dir / fname)
-        renders.append(tf.to_tensor(render).unsqueeze(0)[:, :3, :, :].cuda())
-        gts.append(tf.to_tensor(gt).unsqueeze(0)[:, :3, :, :].cuda())
-        image_names.append(fname)
-    return renders, gts, image_names
 
-def evaluate_depth_maps(depth_dir, gt_depth_dir):
-    """
-    Evaluate depth maps against ground truth depth maps.
-    """
-    depth_errors = []
-    for fname in os.listdir(depth_dir):
-        depth_map = torch.load(depth_dir / fname)
-        gt_depth_map = torch.load(gt_depth_dir / fname)
-        error = torch.abs(depth_map - gt_depth_map).mean().item()
-        depth_errors.append(error)
-    return torch.tensor(depth_errors).mean().item()
+def pairs(root):
+    predicted = {p.name for p in (root / "renders").glob("*.png")}
+    targets = {p.name for p in (root / "gt").glob("*.png")}
+    if not predicted or predicted != targets:
+        raise ValueError(f"Empty or mismatched PNG sets in {root}")
+    manifest = root / "views.json"
+    if manifest.exists() and predicted != set(json.loads(manifest.read_text())):
+        raise ValueError(f"PNG files differ from the view manifest in {root}")
+    return sorted(predicted)
 
-def evaluate(model_paths):
-    """
-    Evaluate the model using SSIM, LPIPS, and depth map errors.
-    """
-    lpips_fn = LPIPS(net='vgg').cuda()
-    full_dict = {}
-    per_view_dict = {}
-    full_dict_polytopeonly = {}
-    per_view_dict_polytopeonly = {}
-    print("")
 
-    for scene_dir in model_paths:
-        try:
-            renders_dir = Path(scene_dir) / "renders"
-            gt_dir = Path(scene_dir) / "gt"
-            depth_dir = Path(scene_dir) / "depth_maps"
-            gt_depth_dir = Path(scene_dir) / "gt_depth_maps"
+def average(rows):
+    if not rows:
+        raise ValueError("No scores")
+    return {k: sum(row[k] for row in rows) / len(rows) for k in ("PSNR", "SSIM", "LPIPS")}
 
-            renders, gts, image_names = readImages(renders_dir, gt_dir)
 
-            ssim_vals = []
-            lpips_vals = []
-            for render, gt in tqdm(zip(renders, gts), desc="Evaluating images", total=len(renders)):
-                ssim_vals.append(ssim(render, gt).item())
-                lpips_vals.append(lpips_fn(render, gt).item())
+def evaluate(root, model, device):
+    import torch
+    from PIL import Image
+    from torchvision.transforms.functional import to_tensor
+    from utils.loss_utils import ssim
+    from inference import perceptual
 
-            depth_error = evaluate_depth_maps(depth_dir, gt_depth_dir)
+    def read(path):
+        with Image.open(path) as im:
+            return to_tensor(im.convert("RGB")).to(device)
 
-            print(f"Scene: {scene_dir}")
-            print(f"  SSIM: {torch.tensor(ssim_vals).mean().item():.4f}")
-            print(f"  LPIPS: {torch.tensor(lpips_vals).mean().item():.4f}")
-            print(f"  Depth Error: {depth_error:.4f}")
+    scores = {}
+    with torch.no_grad():
+        for name in pairs(root):
+            x, y = read(root / "renders" / name), read(root / "gt" / name)
+            if x.shape != y.shape:
+                raise ValueError(f"Dimension mismatch for {name}")
+            error = (x - y).square().mean().clamp_min(1e-12)
+            scores[name] = dict(PSNR=(-10 * error.log10()).item(),
+                                SSIM=ssim(x, y).item(), LPIPS=perceptual(model, x, y).item())
+    result = average(list(scores.values()))
+    for filename, data in [("per_view.json", scores), ("results.json", result)]:
+        (root / filename).write_text(json.dumps(data, indent=2, allow_nan=False))
+    print(root, result)
 
-            full_dict[scene_dir] = {
-                "SSIM": torch.tensor(ssim_vals).mean().item(),
-                "LPIPS": torch.tensor(lpips_vals).mean().item(),
-                "Depth Error": depth_error
-            }
-        except Exception as e:
-            print(f"Unable to compute metrics for model {scene_dir}: {e}")
 
 if __name__ == "__main__":
-    device = torch.device("cuda:0")
-    torch.cuda.set_device(device)
-
-    # Set up command line argument parser
-    parser = ArgumentParser(description="Evaluation script parameters")
-    parser.add_argument('--model_paths', '-m', required=True, nargs="+", type=str, default=[])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-m", "--model_paths", type=Path, nargs="+", required=True)
+    parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
-    evaluate(args.model_paths)
+    import lpips
+    metric = lpips.LPIPS(net="alex").to(args.device).eval()
+    for directory in args.model_paths:
+        evaluate(directory, metric, args.device)

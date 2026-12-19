@@ -92,6 +92,7 @@ class OptimizationParams(ParamGroup):
         self.near_loss_max_points = 20000
 
         self.use_neural_appearance = False
+        self.decode_rgb = False
         self.use_refinement_net = False
         self.appearance_embedding_dim = 32
         self.neural_lr = 0.001
@@ -115,7 +116,12 @@ def get_combined_args(parser: ArgumentParser):
     except TypeError:
         print("Config file not found at")
         pass
-    args_cfgfile = eval(cfgfile_string)
+    import ast
+    node = ast.parse(cfgfile_string.strip(), mode="eval").body
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "Namespace" and not node.args):
+        raise ValueError("Invalid cfg_args")
+    args_cfgfile = Namespace(**{kw.arg: ast.literal_eval(kw.value) for kw in node.keywords})
 
     merged_dict = vars(args_cfgfile).copy()
     for k, v in vars(args_cmdline).items():
