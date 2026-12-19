@@ -26,6 +26,12 @@ def PILtoTorch(pil_image, resolution):
     else:
         return resized_image.unsqueeze(dim=-1).permute(2, 0, 1)
 
+def split_camera_channels(image):
+    if image.ndim != 3 or image.shape[0] not in (3, 4):
+        raise ValueError("Expected RGB or RGBA camera input in CHW format")
+    return image[:3], image[3:4] if image.shape[0] == 4 else None
+
+
 def get_expon_lr_func(
     lr_init, lr_final, lr_delay_steps=0, lr_delay_mult=1.0, max_steps=1000000
 ):
@@ -109,7 +115,7 @@ def build_scaling_rotation(s, r):
     L = R @ L
     return L
 
-def safe_state(silent):
+def safe_state(silent, seed=0):
     old_f = sys.stdout
     class F:
         def __init__(self, silent):
@@ -127,7 +133,7 @@ def safe_state(silent):
 
     sys.stdout = F(silent)
 
-    random.seed(0)
-    np.random.seed(0)
-    torch.manual_seed(0)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
     torch.cuda.set_device(torch.device("cuda:0"))

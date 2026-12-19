@@ -62,3 +62,15 @@ def _ssim(img1, img2, window, window_size, channel, size_average=True):
     else:
         return ssim_map.mean(1).mean(1).mean(1)
 
+
+
+def range_penalty(distances, visible, threshold, cap, weight):
+    """Mean gap of the sorted visible near-field distances."""
+    values = distances[visible]
+    values = values[values < threshold]
+    if values.numel() > cap:
+        values = values[torch.randperm(values.numel(), device=values.device)[:cap]]
+    if values.numel() < 4:
+        return values.sum() * 0
+    ordered = torch.sort(values).values
+    return weight * (ordered[1:] - ordered[:-1]).abs().mean()

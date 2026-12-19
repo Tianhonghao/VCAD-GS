@@ -21,7 +21,7 @@ import torchvision
 from utils.general_utils import safe_state
 from argparse import ArgumentParser
 from arguments import ModelParams, PipelineParams, get_combined_args
-from inference import restore_state, predict
+from inference import restore_state, predict, residual_stats
 from enhanced_gaussian_model import EnhancedGaussianModel
 
 
@@ -43,17 +43,23 @@ def render_set(model_path, name, iteration, views, gaussians, pipeline, backgrou
         raise ValueError("View list changed. Use a fresh output directory.")
     manifest.write_text(json.dumps(names, indent=2))
 
+    paired = {}
     for idx, view in enumerate(tqdm(views, desc="Rendering progress")):
         rendering_pkg = render(view, gaussians, pipeline, background)
 
         rendering = predict(refinement, rendering_pkg["render"])
         depth_map = rendering_pkg["depth_map"]
         gt = view.original_image[0:3, :, :]
+        if refinement is not None:
+            paired[view.image_name] = residual_stats(rendering_pkg["render"], rendering, gt)
 
         torchvision.utils.save_image(rendering, os.path.join(render_path, '{0:05d}'.format(idx) + ".png"))
         torchvision.utils.save_image(gt, os.path.join(gts_path, '{0:05d}'.format(idx) + ".png"))
         if save_distances:
             torch.save(depth_map, os.path.join(depth_path, '{0:05d}'.format(idx) + ".pt"))
+    if paired:
+        (manifest.parent / "float_pairs.json").write_text(
+            json.dumps(paired, indent=2, allow_nan=False))
 
 
 def render_sets(dataset: ModelParams, iteration: int, pipeline: PipelineParams, skip_train: bool, skip_test: bool, save_distances=False):

@@ -4,6 +4,39 @@ Distance-aware optimization and image refinement for novel view synthesis with 3
 
 This repository provides a protocol for new training and evaluation runs. The [manuscript snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used spherical harmonic (SH) colors. The workflow below adds inference state recovery and consistent metrics. Historical per-scene logs, exact run settings and trained weights are unavailable here. The manuscript values have not been independently reproduced with this revision.
 
+## Reproduction checks
+
+The tests below use synthetic inputs. They do not establish scene scores.
+Run in the environment described below.
+
+    python analytical_checks.py
+    python -m unittest -v test_protocol test_checks test_method
+
+Use a writable checkout. The audit examines selected filenames and configuration fields
+up to eight directories below the data root. It never loads historical weights.
+GPU modes copy the selected scene inputs and create a fresh sibling directory
+for each invocation. Check free disk space before starting. Keep local paths private.
+
+    python verify_4090.py --data data
+    python verify_4090.py --data data --scene bicycle --mode smoke
+    python verify_4090.py --data data --scene bicycle --mode warmup
+    python verify_4090.py --data data --scene bicycle --mode formal --seed 0
+
+Smoke and warmup run the local baseline and reference for 20 and 1100 steps.
+Formal runs use 40000 steps each for these two plus no_appearance,
+no_refinement and no_penalty. Choose the scenes in advance, repeat with seeds 1
+and 2, then supply the three actual output directories for each selected scene.
+
+    python summarize_runs.py --dataset mipnerf360 --scenes bicycle --seeds 0 1 2 --runs dir0 dir1 dir2
+
+The summary averages views within scenes, then scenes within each seed and reports
+sample standard deviations across seeds. It rejects duplicate or incomplete grids,
+changed Python sources and input hashes. Archive the revision and installed CUDA
+extension versions separately. A pass checks the recorded protocol and does not
+certify historical tables. In float_pairs.json, B_tau uses clipped raw errors;
+B_interval projects the target onto the clipped interval of raw values plus or
+minus 0.1. These pre-quantization measurements use the same weights and view.
+
 ## Installation
 
 Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit with nvcc. The environment targets PyTorch 1.12.1 and CUDA 11.6. Run from the repository root. Both local extensions compile during installation. AlexNet weights download on first use.

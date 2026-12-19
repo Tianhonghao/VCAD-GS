@@ -1,4 +1,5 @@
 import os
+from utils.loss_utils import range_penalty
 from inference import save_state, write_run, predict, perceptual, validation_mode
 import torch
 from random import randint
@@ -24,7 +25,7 @@ except ImportError:
     TENSORBOARD_FOUND = False
 
 
-def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from):
+def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoint_iterations, checkpoint, debug_from, seed=0):
     if (checkpoint or checkpoint_iterations) and (opt.use_neural_appearance or opt.use_refinement_net):
         raise ValueError("Neural variants support inference snapshots only. Omit resume/checkpoint flags.")
     if opt.decode_rgb and not opt.use_neural_appearance:
@@ -44,9 +45,9 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
 
     gaussians.decode_rgb = opt.decode_rgb
     scene = Scene(dataset, gaussians)
-    write_run(scene, dataset, opt, pipe)
+    write_run(scene, dataset, opt, pipe, seed)
 
-    gaussians.training_setup(opt)
+    neural_params = gaussians.training_setup(opt)
     l = [
         {'params': [gaussians._xyz], 'lr': opt.position_lr_init * gaussians.spatial_lr_scale, "name": "xyz"},
         {'params': [gaussians._features_dc], 'lr': opt.feature_lr, "name": "f_dc"},
@@ -57,7 +58,6 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
     ]
 
     if opt.use_neural_appearance:
-        neural_params = gaussians.training_setup(opt)
         l.extend(neural_params)
         l.append({'params': gaussians.appearance_mlp.parameters(), 'lr': opt.neural_lr, "name": "appearance_mlp"})
 
@@ -153,19 +153,8 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
             neural_loss += opt.refinement_weight * raw_loss
 
         if opt.detect_near_objects and opt.near_enhance:
-            visible_depth = depth_map[visibility_filter]
-            if visible_depth.numel() > 0:
-                near_mask_points = visible_depth < opt.near_threshold
-                near_depth_values = visible_depth[near_mask_points]
-                if near_depth_values.numel() > opt.near_loss_max_points:
-                    idx = torch.randperm(near_depth_values.numel(), device=near_depth_values.device)[
-                          :opt.near_loss_max_points]
-                    near_depth_values = near_depth_values[idx]
-                if near_depth_values.numel() > 3:
-                    sorted_depth, _ = torch.sort(near_depth_values)
-                    depth_diff = sorted_depth[1:] - sorted_depth[:-1]
-                    depth_smooth_loss = depth_diff.abs().mean()
-                    extra_loss = extra_loss + opt.near_depth_smooth_weight * depth_smooth_loss
+            extra_loss = range_penalty(depth_map, visibility_filter, opt.near_threshold,
+                                       opt.near_loss_max_points, opt.near_depth_smooth_weight)
 
         if opt.use_neural_appearance and iteration > opt.warmup_iterations:
             embedding_reg = torch.mean(gaussians._appearance_embedding ** 2)
@@ -357,15 +346,16 @@ if __name__ == "__main__":
     parser.add_argument("--test_iterations", nargs="+", type=int, default=[12_000, 40_000])
     parser.add_argument("--save_iterations", nargs="+", type=int, default=[12_000, 40_000])
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[])
     parser.add_argument("--start_checkpoint", type=str, default=None)
     args = parser.parse_args(sys.argv[1:])
     args.save_iterations.append(args.iterations)
 
     print("Optimizing " + args.model_path)
-    safe_state(args.quiet)
+    safe_state(args.quiet, args.seed)
     network_gui.init(args.ip, args.port)
     torch.autograd.set_detect_anomaly(args.detect_anomaly)
     training(lp.extract(args), op.extract(args), pp.extract(args), args.test_iterations, args.save_iterations,
-             args.checkpoint_iterations, args.start_checkpoint, args.debug_from)
+             args.checkpoint_iterations, args.start_checkpoint, args.debug_from, args.seed)
     print("\nTraining complete.")
