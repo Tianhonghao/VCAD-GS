@@ -8,7 +8,7 @@ def summarize(dirs,group,scenes,seeds):
     grid={}
     inputs={}
     code=None
-    presets=["baseline","reference","no_refinement","no_penalty","no_appearance"]
+    presets=["baseline","reference","no_refinement","no_penalty","no_appearance","preclip","routed"]
     check(len(set(seeds))>=2 and len(seeds)==len(set(seeds)), "Use at least two distinct seeds")
     check(scenes and len(scenes)==len(set(scenes)), "Specify distinct scenes")
     for path in dirs:

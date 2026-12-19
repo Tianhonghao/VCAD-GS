@@ -1,4 +1,5 @@
 import os
+from correction import auxiliary, MODES
 from utils.loss_utils import range_penalty
 from inference import save_state, write_run, predict, perceptual, validation_mode
 import torch
@@ -30,6 +31,8 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
         raise ValueError("Neural variants support inference snapshots only. Omit resume/checkpoint flags.")
     if opt.decode_rgb and not opt.use_neural_appearance:
         raise ValueError("--decode_rgb requires --use_neural_appearance")
+    if opt.aux_mode not in MODES or (opt.aux_mode != "raw" and not opt.use_refinement_net):
+        raise ValueError("Choose raw, preclip or routed. The latter two require refinement.")
     first_iter = 0
     tb_writer = prepare_output_and_logger(dataset)
 
@@ -131,8 +134,8 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
             render_pkg["visibility_filter"], render_pkg["radii"], render_pkg["depth_map"]
 
         if opt.use_refinement_net and refinement_net is not None:
-            refined_image = refinement_net(raw_image.unsqueeze(0)).squeeze(0)
-            final_image = refined_image
+            refined_batch, delta_batch = refinement_net(raw_image.unsqueeze(0), return_delta=True)
+            final_image = refined_batch[0]
         else:
             final_image = raw_image
 
@@ -149,7 +152,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
         neural_loss = torch.zeros((), device=final_image.device)
 
         if opt.use_refinement_net and refinement_net is not None and iteration > opt.warmup_iterations:
-            raw_loss = l1_loss(raw_image, gt_image)
+            raw_loss = auxiliary(raw_image, delta_batch[0], gt_image, opt.aux_mode)
             neural_loss += opt.refinement_weight * raw_loss
 
         if opt.detect_near_objects and opt.near_enhance:

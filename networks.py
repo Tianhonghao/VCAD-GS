@@ -1,4 +1,5 @@
 import torch
+from correction import TAU
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -81,7 +82,7 @@ class RefinementUNet(nn.Module):
 
         return torch.cat([bypass, upsampled], dim=1)
 
-    def forward(self, x):
+    def forward(self, x, return_delta=False):
         orig_size = x.shape[2:]
 
         e1 = self.enc1(x)
@@ -105,8 +106,9 @@ class RefinementUNet(nn.Module):
         if d1.shape[2:] != orig_size:
             d1 = F.interpolate(d1, size=orig_size, mode='bilinear', align_corners=False)
 
-        residual = torch.tanh(self.final(d1)) * 0.1
-        return torch.clamp(x + residual, 0, 1)
+        residual = torch.tanh(self.final(d1)) * TAU
+        image = torch.clamp(x + residual, 0, 1)
+        return (image, residual) if return_delta else image
 
 
 class SimpleRefinementNet(nn.Module):

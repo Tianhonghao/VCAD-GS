@@ -30,6 +30,8 @@ PRESETS = {
     "no_appearance": NEAR + REFINE, "no_refinement": NEAR + APP,
     "no_penalty": NEAR + APP + REFINE + ["--near_depth_smooth_weight", "0"],
     "no_boost": NEAR + APP + REFINE + ["--near_grad_boost", "1"],
+    "routed": NEAR + REFINE + APP + ["--aux_mode", "routed"],
+    "preclip": NEAR + REFINE + APP + ["--aux_mode", "preclip"],
     "decoder": NEAR + REFINE + APP + ["--decode_rgb"],
 }
 

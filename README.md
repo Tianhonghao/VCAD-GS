@@ -4,6 +4,32 @@ Distance-aware optimization and image refinement for novel view synthesis with 3
 
 This repository provides a protocol for new training and evaluation runs. The [manuscript snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used spherical harmonic (SH) colors. The workflow below adds inference state recovery and consistent metrics. Historical per-scene logs, exact run settings and trained weights are unavailable here. The manuscript values have not been independently reproduced with this revision.
 
+## Bounded correction experiment
+
+This branch adds two explicit training presets. The default reference keeps the
+original raw-image auxiliary. The preclip preset penalizes the absolute error
+before clipping. The routed preset uses the same forward value but stops the
+gradient through the projected correction target. Both keep the network input
+differentiable. All three share the same inference architecture. No benchmark
+improvement is assumed.
+
+    python -m unittest -v test_correction
+    python pilot.py
+    python check_pilot.py pilot_results.json
+
+The recorded results are in evidence/pilot_results.json. Verify their internal
+consistency with python check_pilot.py evidence/pilot_results.json. Under Python
+3.12.9 and PyTorch 2.6.0+cpu, filtered PSNR averaged 46.12 dB for raw supervision,
+44.78 dB for preclip and 44.73 dB for routed supervision. These are held-out
+synthetic views with known geometry, separate from the historical benchmarks.
+The raw mode remains the default auxiliary when refinement is enabled.
+
+The CPU pilot needs PyTorch and NumPy. Run it from a fresh writable folder
+using the path to pilot.py if pilot_results.json already exists. It fits only
+colors and a filter on synthetic orthographic views. The portable CPU test
+uses 100 steps and activates the auxiliary after 10. The CUDA trainer uses
+the full 1000-step warmup. A 20-step run cannot test auxiliary gradients.
+
 ## Reproduction checks
 
 The tests below use synthetic inputs. They do not establish scene scores.
@@ -22,8 +48,8 @@ for each invocation. Check free disk space before starting. Keep local paths pri
     python verify_4090.py --data data --scene bicycle --mode warmup
     python verify_4090.py --data data --scene bicycle --mode formal --seed 0
 
-Smoke and warmup run the local baseline and reference for 20 and 1100 steps.
-Formal runs use 40000 steps each for these two plus no_appearance,
+Smoke and warmup run the local baseline, reference, preclip and routed presets for 20 and 1100 steps.
+Formal runs use 40000 steps each for these four plus no_appearance,
 no_refinement and no_penalty. Choose the scenes in advance, repeat with seeds 1
 and 2, then supply the three actual output directories for each selected scene.
 
@@ -43,6 +69,7 @@ Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit
 
     git clone https://github.com/Tianhonghao/VCAD-GS.git
     cd VCAD-GS
+    git checkout research/bounded-correction
     git rev-parse HEAD
     conda env create -f environment.yml
     conda activate gaussian_splatting

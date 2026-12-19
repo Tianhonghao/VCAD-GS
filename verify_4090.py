@@ -75,6 +75,9 @@ def verify(dest, preset, steps, rgb):
     expected = {"baseline":(False,False,False),"no_refinement":(True,True,False),
                 "no_appearance":(True,False,True)}.get(preset,(True,True,True))
     check(flags==expected and not opt["decode_rgb"], "Preset")
+    mode = preset if preset in ("preclip","routed") else "raw"
+    check(opt["aux_mode"] == mode and opt["refinement_weight"] == .1 and
+          opt["warmup_iterations"] == 1000, "Auxiliary protocol")
     if preset=="no_penalty":
         check(opt["near_depth_smooth_weight"]==0, "Penalty still active")
     state = dest/"point_cloud"/("iteration_%d"%steps)
@@ -154,7 +157,7 @@ def main():
         dump(dest/"inputs_sha256.json",{str(f.relative_to(isolated)):digest(f) for f in isolated.rglob("*") if f.is_file()})
         steps = {"smoke":20,"warmup":1100,"formal":40000}[args.mode]
         report.update(scene=args.scene,steps=steps,seed=args.seed,dataset=group)
-        presets = ["baseline","reference"]
+        presets = ["baseline","reference","preclip","routed"]
         if args.mode=="formal":
             presets += ["no_refinement","no_penalty","no_appearance"]
         prior = None

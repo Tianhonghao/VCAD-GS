@@ -96,6 +96,7 @@ class OptimizationParams(ParamGroup):
         self.use_refinement_net = False
         self.appearance_embedding_dim = 32
         self.neural_lr = 0.001
+        self.aux_mode = "raw"
         self.refinement_weight = 0.1
         self.warmup_iterations = 1000
 
