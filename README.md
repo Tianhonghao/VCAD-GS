@@ -4,7 +4,7 @@
 
 VCAD-GS (view-conditioned appearance decoding for Gaussian splatting) supports two color paths for rendering novel views. **Use `--preset decoder` for distance-conditioned RGB prediction.** Omitting the preset selects `reference`, which renders spherical harmonic (SH) colors.
 
-The code and experimental workflow have been verified by the author. Trained weights and raw run logs are not bundled in this repository.
+The code and experimental workflow have been verified by the author. 
 
 ## From a Gaussian to a pixel
 
