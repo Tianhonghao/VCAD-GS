@@ -1,8 +1,24 @@
-# VCAD-GS
+# NeuroGS (VCAD-GS)
 
-Distance-aware optimization and image refinement for novel view synthesis with 3D Gaussian splatting
+**NeuroGS for novel view synthesis with distance-conditioned 3D Gaussian splatting and bounded image refinement**
 
-This repository provides a protocol for new training and evaluation runs. The [manuscript snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used spherical harmonic (SH) colors. The workflow below adds inference state recovery and consistent metrics. Historical per-scene logs, exact run settings and trained weights are unavailable here. The manuscript values have not been independently reproduced with this revision.
+NeuroGS is the method name used in the manuscript. VCAD-GS is the repository name. The code supports two color paths for rendering novel views. **Use `--preset decoder` for distance-conditioned RGB prediction.** Omitting the preset selects `reference`, which renders spherical harmonic (SH) colors.
+
+## From a Gaussian to a pixel
+
+1. [The appearance model](enhanced_gaussian_model.py) concatenates a learned 32-dimensional vector, a unit viewing direction and the camera-to-Gaussian distance divided by 10. A shared [MLP](networks.py) with two 64-unit hidden layers predicts RGB.
+2. [The trainer](train.py) scales selected gradients for nearby Gaussians and penalizes the mean gap between sorted near-field distances. [The renderer](gaussian_renderer/__init__.py) uses predicted RGB when `--decode_rgb` is active.
+3. [The refinement network](networks.py) adds a bounded residual to the rasterized image. The correction is limited to 0.1 per color channel.
+
+## Which experiment should I run?
+
+| Question | Presets to compare |
+|---|---|
+| How does the complete decoder pipeline compare with the local SH baseline? | `baseline` and `decoder` |
+| What changes when the rasterizer receives MLP colors instead of SH colors with the same appearance option enabled? | `reference` and `decoder` |
+| How do individual switches affect the SH configuration? | `reference` and one of the `no_*` presets |
+
+The [earlier snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used SH colors. The current protocol saves inference state and scores held-out views offline. The historical logs, exact settings and trained weights are unavailable here. Treat results from these commands as new experiments. In particular, the current appearance initialization uses a standard deviation of 0.1, and the optimizer starts the embeddings at `feature_lr`. Record these settings when comparing runs.
 
 ## Installation
 
@@ -33,12 +49,13 @@ The loader caps input width at 1,600 pixels with proportional height. Each scene
 
 Start with a command preview, then a short GPU smoke test. Replace data/db with the directory containing playroom. The smoke test checks the pipeline and is too short for benchmark comparisons.
 
-    python full_eval.py -db data/db --scenes playroom --dry-run
-    python full_eval.py -db data/db --scenes playroom --iterations 20 --output_path smoke
+    python full_eval.py -db data/db --scenes playroom --preset decoder --dry-run
+    python full_eval.py -db data/db --scenes playroom --preset decoder --iterations 20 --output_path smoke
 
-For a 40,000-step comparison, use the same data roots for both presets. A subset of roots is also supported. Use a fresh output path for repeat runs.
+For a 40,000-step comparison, use the same data roots for all presets. A subset of roots is also supported. Use a fresh output path for repeat runs.
 
     python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset baseline
+    python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset decoder
     python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset reference
 
 | Preset | Configuration |
@@ -49,16 +66,18 @@ For a 40,000-step comparison, use the same data roots for both presets. A subset
 | no_refinement | Reference without U-Net and its auxiliary loss |
 | no_penalty | Reference with distance loss weight zero |
 | no_boost | Reference with gradient multiplier one |
-| decoder | New experiment using predicted RGB in the rasterizer via --decode_rgb |
+| decoder | Same flags as reference plus --decode_rgb for predicted RGB |
 
 The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the decoder preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold 5, multiplier 2, penalty weight 0.05 and seed 0. GPU kernels may vary across runs.
 
 ## Inspect and repeat evaluation
 
+For the decoder smoke test, check `smoke/decoder/summary_20.json` and the scene folder below. Verify that the saved training command includes `--decode_rgb`, that the test view list is nonempty and that PSNR, SSIM and LPIPS are finite. Before comparing two presets, confirm their `views.json` files and ground-truth images agree.
+
 For example, after the smoke test run these commands from the same environment.
 
-    python render.py -m smoke/reference/deepblending/playroom --iteration 20 --skip_train
-    python metrics.py -m smoke/reference/deepblending/playroom/test/ours_20
+    python render.py -m smoke/decoder/deepblending/playroom --iteration 20 --skip_train
+    python metrics.py -m smoke/decoder/deepblending/playroom/test/ours_20
 
 Each scene directory contains run.json with the training command, settings, hardware, split names and image dimensions. Keep cfg_args and both point_cloud/iteration_N files together. The PLY stores primitives and inference.pt stores the active SH degree and optional network state, including batch normalization buffers. Use trusted snapshots only. Legacy PLY files alone support SH rendering only. Neural inference snapshots do not support resuming optimization.
 
