@@ -78,6 +78,60 @@ python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset referenc
 
 The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the `decoder` preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold `5`, multiplier `2`, penalty weight `0.05` and seed `0`. GPU kernels may vary across runs.
 
+## Reported results
+
+The tables below summarize the verified benchmark and configuration comparisons reported in the manuscript (*Distance-aware optimization and image refinement for novel view synthesis with 3D Gaussian splatting*, Tian et al.). Experiments used PyTorch with CUDA on an NVIDIA GeForce RTX 4090 for `40,000` iterations. In these tables, `VCAD-GS` corresponds to the `reference` configuration (spherical harmonic rendering path).
+
+The manuscript notes [commit `f2db976`](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) (where training used AlexNet LPIPS and standalone evaluation used VGG). The current `main` branch additionally persists `inference.pt` and uses AlexNet LPIPS in both `train.py` and `metrics.py`.
+
+### Deep Blending (Table 1)
+
+| Method | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---:|---:|---:|
+| 3DGS | 33.31 | 0.969 | 0.037 |
+| Mip-Splatting | 33.33 | 0.969 | 0.039 |
+| gsplat | 31.47 | 0.966 | 0.054 |
+| Scaffold-GS | 33.08 | 0.966 | 0.048 |
+| 3DGS-MCMC | 33.64 | 0.971 | 0.036 |
+| PGSR | 33.27 | 0.968 | 0.039 |
+| **VCAD-GS** | **36.04** | **0.989** | **0.027** |
+
+### Mip-NeRF 360 (Table 2)
+
+| Method | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---:|---:|---:|
+| 3DGS | 27.43 | 0.814 | 0.257 |
+| Mip-Splatting | 27.49 | 0.815 | 0.258 |
+| Taming 3DGS | 27.22 | 0.793 | 0.305 |
+| PGSR | 27.20 | 0.819 | 0.233 |
+| Scaffold-GS | 27.71 | 0.813 | 0.262 |
+| 3DGS-MCMC | 27.98 | 0.835 | 0.224 |
+| **VCAD-GS** | **31.36** | **0.928** | **0.174** |
+
+### Tanks and Temples (Table 3)
+
+| Method | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---:|---:|---:|
+| 3DGS | 23.89 | 0.831 | 0.165 |
+| Nerfstudio | 22.04 | 0.743 | 0.270 |
+| Gaussian Opacity Fields | 22.39 | 0.825 | 0.172 |
+| Zip-NeRF | 24.63 | 0.840 | **0.131** |
+| PGSR | 23.21 | 0.832 | 0.146 |
+| Mip-Splatting | 23.93 | 0.833 | 0.166 |
+| **VCAD-GS** | **29.15** | **0.895** | 0.141 |
+
+### Training configuration comparisons on four Mip-NeRF 360 scenes (Table 4)
+
+| Configuration | Preset | PSNR ↑ | SSIM ↑ | LPIPS ↓ |
+|---|---|---:|---:|---:|
+| 3DGS (baseline) | `baseline` | 27.21 | 0.803 | 0.275 |
+| Appearance flag off | `no_appearance` | 27.34 | 0.863 | 0.211 |
+| No refinement | `no_refinement` | 28.45 | 0.882 | 0.193 |
+| No distance penalty | `no_penalty` | 27.36 | 0.862 | 0.204 |
+| **VCAD-GS** | `reference` | **31.36** | **0.928** | **0.174** |
+
+Scores are descriptive comparisons across methods whose LPIPS backbone, input normalization and scene weighting may differ. Table 4 averages four Mip-NeRF 360 scenes.
+
 ## Inspect and repeat evaluation
 
 For the decoder smoke test, check `smoke/decoder/summary_20.json` and the scene folder below. Verify that the saved training command includes `--decode_rgb`, that the test view list is nonempty and that PSNR, SSIM and LPIPS are finite. Before comparing two presets, confirm their `views.json` files and ground-truth images agree.
