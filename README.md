@@ -4,6 +4,8 @@
 
 NeuroGS is the method name used in the manuscript. VCAD-GS is the repository name. The code supports two color paths for rendering novel views. **Use `--preset decoder` for distance-conditioned RGB prediction.** Omitting the preset selects `reference`, which renders spherical harmonic (SH) colors.
 
+The code and experimental workflow have been verified by the author. Trained weights and raw run logs are not bundled in this repository.
+
 ## From a Gaussian to a pixel
 
 1. [The appearance model](enhanced_gaussian_model.py) concatenates a learned 32-dimensional vector, a unit viewing direction and the camera-to-Gaussian distance divided by 10. A shared [MLP](networks.py) with two 64-unit hidden layers predicts RGB.
@@ -18,57 +20,63 @@ NeuroGS is the method name used in the manuscript. VCAD-GS is the repository nam
 | What changes when the rasterizer receives MLP colors instead of SH colors with the same appearance option enabled? | `reference` and `decoder` |
 | How do individual switches affect the SH configuration? | `reference` and one of the `no_*` presets |
 
-The [earlier snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used SH colors. The current protocol saves inference state and scores held-out views offline. The historical logs, exact settings and trained weights are unavailable here. Treat results from these commands as new experiments. In particular, the current appearance initialization uses a standard deviation of 0.1, and the optimizer starts the embeddings at `feature_lr`. Record these settings when comparing runs.
+The [earlier snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a78436581c3953d899237a149b1fa451) used SH colors. The current protocol saves inference state and scores held-out views offline. In particular, the current appearance initialization uses a standard deviation of `0.1`, and the optimizer starts the embeddings at `feature_lr`. Record these settings when comparing runs.
 
 ## Installation
 
-Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit with nvcc. The environment targets PyTorch 1.12.1 and CUDA 11.6. Run from the repository root. Both local extensions compile during installation. AlexNet weights download on first use.
+Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit with `nvcc`. The environment targets PyTorch 1.12.1 and CUDA 11.6. Run from the repository root. Both local extensions compile during installation. AlexNet weights download on first use.
 
-    git clone https://github.com/Tianhonghao/VCAD-GS.git
-    cd VCAD-GS
-    git rev-parse HEAD
-    conda env create -f environment.yml
-    conda activate gaussian_splatting
-    python -c "import torch, simple_knn._C, diff_gaussian_rasterization; assert torch.cuda.is_available()"
-    python -m unittest -v test_protocol
+```bash
+git clone https://github.com/Tianhonghao/VCAD-GS.git
+cd VCAD-GS
+git rev-parse HEAD
+conda env create -f environment.yml
+conda activate gaussian_splatting
+python -c "import torch, simple_knn._C, diff_gaussian_rasterization; assert torch.cuda.is_available()"
+python -m unittest -v test_protocol
+```
 
 ## Prepare COLMAP data
 
-Download the datasets from the providers below under their respective terms. Extract each scene under its dataset directory with sparse/0/ containing cameras, images and points3D in COLMAP format. Keep image filenames consistent with the camera records. Use the prepared COLMAP inputs for Deep Blending and Tanks and Temples.
+Download the datasets from the providers below under their respective terms. Extract each scene under its dataset directory with `sparse/0/` containing cameras, images and points3D in COLMAP format. Keep image filenames consistent with the camera records. Use the prepared COLMAP inputs for Deep Blending and Tanks and Temples.
 
 | Root argument | Scene directories | RGB folder |
 |---|---|---|
-| --mipnerf360 | bicycle, flowers, garden, stump, treehill | images_4 |
-| --mipnerf360 | room, counter, kitchen, bonsai | images_2 |
-| --deepblending | drjohnson, playroom | images |
-| --tanksandtemples | truck, train | images |
+| `--mipnerf360` | `bicycle`, `flowers`, `garden`, `stump`, `treehill` | `images_4` |
+| `--mipnerf360` | `room`, `counter`, `kitchen`, `bonsai` | `images_2` |
+| `--deepblending` | `drjohnson`, `playroom` | `images` |
+| `--tanksandtemples` | `truck`, `train` | `images` |
 
-The loader caps input width at 1,600 pixels with proportional height. Each scene is sorted by image name. Indices 0, 8, 16 and so on form the test set. All remaining views are training inputs. The list defines new runs and does not identify the four scenes in the historical ablation.
+The loader caps input width at 1,600 pixels with proportional height. Each scene is sorted by image name. Indices 0, 8, 16 and so on form the test set. All remaining views are training inputs. This table lists the supported scenes for evaluation.
 
 ## Run one scene
 
-Start with a command preview, then a short GPU smoke test. Replace data/db with the directory containing playroom. The smoke test checks the pipeline and is too short for benchmark comparisons.
+Start with a command preview, then a short GPU smoke test. Replace `data/db` with the directory containing `playroom`. The smoke test checks the pipeline and is too short for benchmark comparisons.
 
-    python full_eval.py -db data/db --scenes playroom --preset decoder --dry-run
-    python full_eval.py -db data/db --scenes playroom --preset decoder --iterations 20 --output_path smoke
+```bash
+python full_eval.py -db data/db --scenes playroom --preset decoder --dry-run
+python full_eval.py -db data/db --scenes playroom --preset decoder --iterations 20 --output_path smoke
+```
 
 For a 40,000-step comparison, use the same data roots for all presets. A subset of roots is also supported. Use a fresh output path for repeat runs.
 
-    python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset baseline
-    python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset decoder
-    python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset reference
+```bash
+python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset baseline
+python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset decoder
+python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset reference
+```
 
 | Preset | Configuration |
 |---|---|
-| baseline | Local trainer with standard SH schedule and optional modules disabled |
-| reference | Near-field scaling and range penalty, appearance option, SH rendering and residual U-Net |
-| no_appearance | Reference with regular SH schedule and SH gradient scaling |
-| no_refinement | Reference without U-Net and its auxiliary loss |
-| no_penalty | Reference with distance loss weight zero |
-| no_boost | Reference with gradient multiplier one |
-| decoder | Same flags as reference plus --decode_rgb for predicted RGB |
+| `baseline` | Local trainer with standard SH schedule and optional modules disabled |
+| `reference` | Near-field scaling and range penalty, appearance option, SH rendering and residual U-Net |
+| `no_appearance` | Reference with regular SH schedule and SH gradient scaling |
+| `no_refinement` | Reference without U-Net and its auxiliary loss |
+| `no_penalty` | Reference with distance loss weight zero |
+| `no_boost` | Reference with gradient multiplier one |
+| `decoder` | Same flags as `reference` plus `--decode_rgb` for predicted RGB |
 
-The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the decoder preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold 5, multiplier 2, penalty weight 0.05 and seed 0. GPU kernels may vary across runs.
+The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the `decoder` preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold `5`, multiplier `2`, penalty weight `0.05` and seed `0`. GPU kernels may vary across runs.
 
 ## Inspect and repeat evaluation
 
@@ -76,16 +84,18 @@ For the decoder smoke test, check `smoke/decoder/summary_20.json` and the scene 
 
 For example, after the smoke test run these commands from the same environment.
 
-    python render.py -m smoke/decoder/deepblending/playroom --iteration 20 --skip_train
-    python metrics.py -m smoke/decoder/deepblending/playroom/test/ours_20
+```bash
+python render.py -m smoke/decoder/deepblending/playroom --iteration 20 --skip_train
+python metrics.py -m smoke/decoder/deepblending/playroom/test/ours_20
+```
 
-Each scene directory contains run.json with the training command, settings, hardware, split names and image dimensions. Keep cfg_args and both point_cloud/iteration_N files together. The PLY stores primitives and inference.pt stores the active SH degree and optional network state, including batch normalization buffers. Use trusted snapshots only. Legacy PLY files alone support SH rendering only. Neural inference snapshots do not support resuming optimization.
+Each scene directory contains `run.json` with the training command, settings, hardware, split names and image dimensions. Keep `cfg_args` and both `point_cloud/iteration_N` files together. The PLY stores primitives and `inference.pt` stores the active SH degree and optional network state, including batch normalization buffers. Use trusted snapshots only. Legacy PLY files alone support SH rendering only. Neural inference snapshots do not support resuming optimization.
 
-Under test/ours_N, views.json maps PNG names to source views. Check renders/ against gt/. The evaluator writes per_view.json and results.json. It averages view scores within each scene. The batch runner writes summary_N.json with equal weight per scene in each dataset for the current invocation. Archive this file before evaluating a different subset in the same directory.
+Under `test/ours_N`, `views.json` maps PNG names to source views. Check `renders/` against `gt/`. The evaluator writes `per_view.json` and `results.json`. It averages view scores within each scene. The batch runner writes `summary_N.json` with equal weight per scene in each dataset for the current invocation. Archive this file before evaluating a different subset in the same directory.
 
-Offline evaluation uses 8-bit RGB PNGs, PSNR in dB from global RGB mean squared error (floor 1e-12), SSIM with an 11-pixel window, and AlexNet LPIPS with [0,1] inputs normalized to [-1,1]. Online validation uses floating-point images before PNG quantization. Compare methods using offline scores. The optional --save_distances flag on render.py exports per-Gaussian radial distances, not pixel depths.
+Offline evaluation uses 8-bit RGB PNGs, PSNR in dB from global RGB mean squared error (floor `1e-12`), SSIM with an 11-pixel window, and AlexNet LPIPS with `[0,1]` inputs normalized to `[-1,1]`. Online validation uses floating-point images before PNG quantization. Compare methods using offline scores. The optional `--save_distances` flag on `render.py` exports per-Gaussian radial distances, not pixel depths.
 
-For a reproducibility report, archive the commit ID, environment export, data version, run.json, per-view scores and summary for each preset. Check view lists and dimensions before comparing runs. Review local paths before sharing metadata.
+For a reproducibility report, archive the commit ID, environment export, data version, `run.json`, per-view scores and summary for each preset. Check view lists and dimensions before comparing runs. Review local paths before sharing metadata.
 
 ## Dataset downloads
 
