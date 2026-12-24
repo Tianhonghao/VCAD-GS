@@ -24,7 +24,7 @@ The [earlier snapshot](https://github.com/Tianhonghao/VCAD-GS/tree/f2db9766a7843
 
 ## Installation
 
-Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit with `nvcc`. The environment targets PyTorch 1.12.1 and CUDA 11.6. Run from the repository root. Both local extensions compile during installation. AlexNet weights download on first use.
+Use a CUDA-capable NVIDIA GPU, a C++ compiler, Conda and a matching CUDA toolkit with `nvcc`. The original `environment.yml` targets PyTorch 1.12.1 and CUDA 11.6. Run from the repository root. Both local extensions compile during installation. AlexNet weights download on first use.
 
 ```bash
 git clone https://github.com/Tianhonghao/VCAD-GS.git
@@ -35,6 +35,12 @@ conda activate gaussian_splatting
 python -c "import torch, simple_knn._C, diff_gaussian_rasterization; assert torch.cuda.is_available()"
 python -m unittest -v test_protocol
 ```
+
+### Tested runtime
+
+The [RTX 4090 validation run](https://github.com/Tianhonghao/VCAD-GS/tree/21a776b9ba4e5d0dad1e33d44c989b567b3e2fe6) used Windows, Python 3.10.16, PyTorch 2.7.0+cu126, torchvision 0.22.0+cu126, NumPy 1.26.4 and LPIPS 0.1.4. Both CUDA extensions were already installed. If you change PyTorch or CUDA versions, rebuild the extensions for that environment.
+
+All five protocol tests passed. On a local COLMAP reconstruction of `truck` (22 training views, 4 test views), `baseline`, `reference` and `decoder` each completed 1,200 training iterations, snapshot reload, rendering and offline evaluation. This short run checks the pipeline. The [reported results](#reported-results) below come from the authors’ benchmark experiments.
 
 ## Prepare COLMAP data
 
@@ -77,6 +83,19 @@ python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset referenc
 | `decoder` | Same flags as `reference` plus `--decode_rgb` for predicted RGB |
 
 The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the `decoder` preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold `5`, multiplier `2`, penalty weight `0.05` and seed `0`. GPU kernels may vary across runs.
+
+### Check a three-way comparison
+
+Point `-tat` to the directory containing `truck/`. Run all three commands with the same scene and a fresh output root. The number of registered views depends on the COLMAP reconstruction.
+
+```bash
+python full_eval.py -tat data/tandt --scenes truck --preset baseline --iterations 1200 --output_path eval/truck-check
+python full_eval.py -tat data/tandt --scenes truck --preset reference --iterations 1200 --output_path eval/truck-check
+python full_eval.py -tat data/tandt --scenes truck --preset decoder --iterations 1200 --output_path eval/truck-check
+python check_results.py --root eval/truck-check
+```
+
+[check_results.py](check_results.py) compares the preset flags, seed, view splits, image dimensions recorded in `run.json`, and SHA-256 hashes of the reference PNGs. It checks that each view has a render and finite scores, then recomputes the scene means from `per_view.json`. To recalculate the individual scores from images, use [the offline evaluator](#inspect-and-repeat-evaluation).
 
 ## Reported results
 
