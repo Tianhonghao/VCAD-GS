@@ -82,7 +82,6 @@ python full_eval.py -db data/db -tat data/tandt -m360 data/360 --preset referenc
 | `no_boost` | Reference with gradient multiplier one |
 | `decoder` | Same flags as `reference` plus `--decode_rgb` for predicted RGB |
 
-The appearance option alone freezes SH degree progression and selects embedding gradients for scaling. Only the `decoder` preset feeds MLP colors to the rasterizer. Keep its results separate from SH comparisons. Defaults include threshold `5`, multiplier `2`, penalty weight `0.05` and seed `0`. GPU kernels may vary across runs.
 
 ### Check a three-way comparison
 
@@ -166,7 +165,6 @@ Each scene directory contains `run.json` with the training command, settings, ha
 
 Under `test/ours_N`, `views.json` maps PNG names to source views. Check `renders/` against `gt/`. The evaluator writes `per_view.json` and `results.json`. It averages view scores within each scene. The batch runner writes `summary_N.json` with equal weight per scene in each dataset for the current invocation. Archive this file before evaluating a different subset in the same directory.
 
-Offline evaluation uses 8-bit RGB PNGs, PSNR in dB from global RGB mean squared error (floor `1e-12`), SSIM with an 11-pixel window, and AlexNet LPIPS with `[0,1]` inputs normalized to `[-1,1]`. Online validation uses floating-point images before PNG quantization. Compare methods using offline scores. The optional `--save_distances` flag on `render.py` exports per-Gaussian radial distances, not pixel depths.
 
 For a reproducibility report, archive the commit ID, environment export, data version, `run.json`, per-view scores and summary for each preset. Check view lists and dimensions before comparing runs. Review local paths before sharing metadata.
 
