@@ -1,8 +1,8 @@
-# NeuroGS (VCAD-GS)
+# VCAD-GS
 
-**NeuroGS for novel view synthesis with distance-conditioned 3D Gaussian splatting and bounded image refinement**
+**Distance-aware optimization and image refinement for novel view synthesis with 3D Gaussian splatting**
 
-NeuroGS is the method name used in the manuscript. VCAD-GS is the repository name. The code supports two color paths for rendering novel views. **Use `--preset decoder` for distance-conditioned RGB prediction.** Omitting the preset selects `reference`, which renders spherical harmonic (SH) colors.
+VCAD-GS (view-conditioned appearance decoding for Gaussian splatting) supports two color paths for rendering novel views. **Use `--preset decoder` for distance-conditioned RGB prediction.** Omitting the preset selects `reference`, which renders spherical harmonic (SH) colors.
 
 The code and experimental workflow have been verified by the author. Trained weights and raw run logs are not bundled in this repository.
 
